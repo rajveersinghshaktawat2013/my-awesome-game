@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fixed Hill Cycling Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            overflow: hidden;
+            background: #87CEEB;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(#87CEEB, #e0f6ff);
+        }
+        #uiContainer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #333;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            pointer-events: none; /* Click canvas through UI */
+        }
+        .ui-element {
+            margin-bottom: 5px;
+        }
+        #energyBarContainer {
+            width: 150px;
+            height: 15px;
+            background: #ddd;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        #energyBar {
+            width: 100%;
+            height: 100%;
+            background: #ff4500;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 18px;
+            color: #555;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 5px 15px;
+            border-radius: 5px;
+        }
+        #gameOverScreen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px;
+            z-index: 10;
+        }
+        #restartBtn {
+            margin-top: 20px;
+            padding: 10px 25px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #fff;
+            background: #2e8b57;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="uiContainer">
+        <div class="ui-element">Distance: <span id="score">0</span>m</div>
+        <div class="ui-element">Coins: <span id="coinCount">0</span> 🪙</div>
+        <div class="ui-element">
+            Energy:
+            <div id="energyBarContainer">
+                <div id="energyBar"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="controls">Press <b>RIGHT ARROW</b> or <b>D</b> to Pedal</div>
+
+    <div id="gameOverScreen">
+        <h1>GAME OVER</h1>
+        <p style="font-size: 20px; margin-top: 10px;">Final Score: <span id="finalScore">0</span></p>
+        <button id="restartBtn">Play Again</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let score = 0;
+        let coinsCollected = 0;
+        let energy = 100;
+        let isGameOver = false;
+        let keys = {};
+        let coins = [];
+        let lastCoinX = 400;
+        let animationId;
+
+        let cyclist = {
+            x: 150,
+            y: 0,
+            radius: 15,
+            vx: 0,
+            vy: 0,
+            speed: 0.2,
+            maxSpeed: 6,
+            friction: 0.98,
+            gravity: 0.3,
+            angle: 0
+        };
+
+        const camera = { x: 0 };
+
+        window.addEventListener("keydown", (e) => { keys[e.key] = true; });
+        window.addEventListener("keyup", (e) => { keys[e.key] = false; });
+        
+        window.addEventListener("resize", () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        document.getElementById("restartBtn").addEventListener("click", () => {
+            resetGame();
+        });
+
+        function getHillHeight(x) {
+            return canvas.height - 180 
+                + Math.sin(x * 0.005) * 100 
+                + Math.sin(x * 0.01) * 40;
+        }
+
+        function generateCoins() {
+            while (lastCoinX < cyclist.x + canvas.width + 500) {
+                let coinY = getHillHeight(lastCoinX) - 35;
+                coins.push({ x: lastCoinX, y: coinY, radius: 10, collected: false });
+                lastCoinX += 200 + Math.random() * 300;
+            }
+        }
+
+        function resetGame() {
+            cancelAnimationFrame(animationId);
+            score = 0;
+            coinsCollected = 0;
+            energy = 100;
+            isGameOver = false;
+            coins = [];
+            lastCoinX = 400;
+            keys = {};
+            
+            cyclist.x = 150;
+            cyclist.y = 0;
+            cyclist.vx = 0;
+            cyclist.vy = 0;
+            cyclist.angle = 0;
+
+            document.getElementById("gameOverScreen").style.display = "none";
+            document.getElementById("energyBar").style.width = "100%";
+            
+            update();
+        }
+
+        function update() {
+            if (isGameOver) return;
+
+            energy -= 0.08; 
+            if (energy <= 0) {
+                energy = 0;
+                isGameOver = true;
+                document.getElementById("finalScore").innerText = `${score}m & ${coinsCollected} Coins`;
+                document.getElementById("gameOverScreen").style.display = "flex";
+                return;
+            }
+            document.getElementById("energyBar").style.width = energy + "%";
+
+            if (keys["ArrowRight"] || keys["d"] || keys["D"]) {
+                if (cyclist.vx < cyclist.maxSpeed) {
+                    cyclist.vx += cyclist.speed;
+                }
+            }
+
+            cyclist.vx *= cyclist.friction;
+            cyclist.x += cyclist.vx;
+
+            let currentHillY = getHillHeight(cyclist.x);
+            let nextHillY = getHillHeight(cyclist.x + 5);
+            cyclist.angle = Math.atan2(nextHillY - currentHillY, 5);
+
+            cyclist.vx -= Math.sin(cyclist.angle) * 0.15;
+            cyclist.y = currentHillY - cyclist.radius;
+
+            camera.x = cyclist.x - 150;
+
+            score = Math.floor(cyclist.x / 10);
+            document.getElementById("score").innerText = score;
+            document.getElementById("coinCount").innerText = coinsCollected;
+
+            generateCoins();
+            
+            // Check collisions
+            for (let i = 0; i < coins.length; i++) {
+                let coin = coins[i];
+                if (!coin.collected) {
+                    let dx = cyclist.x - coin.x;
+                    let dy = cyclist.y - coin.y;
+                    let distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < cyclist.radius + coin.radius) {
+                        coin.collected = true;
+                        coinsCollected++;
+                        energy = Math.min(100, energy + 20); // Add 20% energy
+                    }
+                }
+            }
+
+            coins = coins.filter(coin => !coin.collected && coin.x > camera.x - 50);
+
+            draw();
+            animationId = requestAnimationFrame(update);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(-camera.x, 0);
+
+            // Hills
+            ctx.beginPath();
+            ctx.moveTo(camera.x, canvas.height);
+            for (let x = camera.x; x < camera.x + canvas.width + 20; x += 5) {
+                ctx.lineTo(x, getHillHeight(x));
+            }
+            ctx.lineTo(camera.x + canvas.width + 20, canvas.height);
+            ctx.fillStyle = "#2e8b57";
+            ctx.fill();
+            ctx.closePath();
+
+            // Coins
+            coins.forEach(coin => {
+                ctx.beginPath();
+                ctx.arc(coin.x, coin.y, coin.radius, 0, Math.PI * 2);
+                ctx.fillStyle = "#ffd700";
+                ctx.strokeStyle = "#b8860b";
+                ctx.lineWidth = 2;
+                ctx.fill();
+                ctx.stroke();
+                ctx.closePath();
+            });
+
+            // Cycle
+            ctx.save();
+            ctx.translate(cyclist.x, cyclist.y);
+            ctx.rotate(cyclist.angle);
+
+            ctx.beginPath();
+            ctx.arc(-15, 0, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(15, 0, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(-15, 0);
+            ctx.lineTo(0, -10);
+            ctx.lineTo(15, 0);
+            ctx.lineTo(10, -20);
+            ctx.lineTo(0, -10);
+            ctx.lineTo(-5, -20);
+            ctx.strokeStyle = "#ff4500";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(2, -32, 6, 0, Math.PI * 2);
+            ctx.fillStyle = "#333";
+            ctx.fill();
+
+            ctx.restore();
+            ctx.restore();
+        }
+
+        update();
+    </script>
+</body>
+</html>
